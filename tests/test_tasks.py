@@ -1,0 +1,155 @@
+import pytest
+
+from app.models.user import Role
+from tests.conftest import API, auth_headers
+
+
+def create(client, headers, **overrides):
+    payload = {"title": "Write docs", "priority": "medium"} | overrides
+    resp = client.post(f"{API}/tasks", json=payload, headers=headers)
+    assert resp.status_code == 201, resp.text
+    return resp.json()
+
+
+def test_crud_lifecycle(client, user_headers):
+    task = create(client, user_headers, description="README and API docs", due_date="2027-01-15")
+    assert task["status"] == "todo"
+
+    got = client.get(f"{API}/tasks/{task['id']}", headers=user_headers)
+    assert got.status_code == 200
+    assert got.json()["description"] == "README and API docs"
+
+    upd = client.patch(f"{API}/tasks/{task['id']}", json={"status": "done"}, headers=user_headers)
+    assert upd.status_code == 200
+    assert upd.json()["status"] == "done"
+    assert upd.json()["title"] == "Write docs"  # untouched fields stay
+
+    assert client.delete(f"{API}/tasks/{task['id']}", headers=user_headers).status_code == 204
+    assert client.get(f"{API}/tasks/{task['id']}", headers=user_headers).status_code == 404
+
+
+def test_validation(client, user_headers):
+    resp = client.post(f"{API}/tasks", json={"title": ""}, headers=user_headers)
+    assert resp.status_code == 422
+    resp = client.post(f"{API}/tasks", json={"title": "x", "priority": "urgent"}, headers=user_headers)
+    assert resp.status_code == 422
+
+
+def test_users_cannot_see_each_others_tasks(client, make_user):
+    a = make_user("a@example.com")
+    b = make_user("b@example.com")
+    ha, hb = auth_headers(client, a.email), auth_headers(client, b.email)
+    task = create(client, ha)
+
+    assert client.get(f"{API}/tasks/{task['id']}", headers=hb).status_code == 404
+    assert client.patch(f"{API}/tasks/{task['id']}", json={"title": "hack"}, headers=hb).status_code == 404
+    assert client.delete(f"{API}/tasks/{task['id']}", headers=hb).status_code == 404
+    assert client.get(f"{API}/tasks", headers=hb).json()["total"] == 0
+
+
+def test_admin_sees_all_and_filters_by_owner(client, make_user):
+    a = make_user("a@example.com")
+    b = make_user("b@example.com")
+    admin = make_user("root@example.com", role=Role.ADMIN)
+    create(client, auth_headers(client, a.email))
+    create(client, auth_headers(client, b.email))
+    ha = auth_headers(client, admin.email)
+
+    assert client.get(f"{API}/tasks", headers=ha).json()["total"] == 2
+    only_a = client.get(f"{API}/tasks", params={"owner_id": a.id}, headers=ha).json()
+    assert only_a["total"] == 1
+    assert only_a["items"][0]["owner_id"] == a.id
+
+
+def test_owner_id_filter_ignored_for_regular_users(client, make_user):
+    a = make_user("a@example.com")
+    b = make_user("b@example.com")
+    hb = auth_headers(client, b.email)
+    create(client, auth_headers(client, a.email))
+    assert client.get(f"{API}/tasks", params={"owner_id": a.id}, headers=hb).json()["total"] == 0
+
+
+def test_pagination(client, user_headers):
+    for i in range(25):
+        create(client, user_headers, title=f"Task {i:02d}")
+    page1 = client.get(f"{API}/tasks", params={"size": 10, "sort": "title"}, headers=user_headers).json()
+    assert page1["total"] == 25
+    assert page1["pages"] == 3
+    assert [t["title"] for t in page1["items"]][:2] == ["Task 00", "Task 01"]
+
+    page3 = client.get(
+        f"{API}/tasks", params={"size": 10, "page": 3, "sort": "title"}, headers=user_headers
+    ).json()
+    assert len(page3["items"]) == 5
+
+    empty = client.get(f"{API}/tasks", params={"page": 10}, headers=user_headers).json()
+    assert empty["items"] == []
+
+
+def test_empty_list(client, user_headers):
+    body = client.get(f"{API}/tasks", headers=user_headers).json()
+    assert body == {"items": [], "total": 0, "page": 1, "size": 20, "pages": 0}
+
+
+@pytest.mark.parametrize("size", [0, 101])
+def test_page_size_bounds(client, user_headers, size):
+    assert client.get(f"{API}/tasks", params={"size": size}, headers=user_headers).status_code == 422
+
+
+def test_filters(client, user_headers):
+    create(
+        client,
+        user_headers,
+        title="Fix login bug",
+        priority="high",
+        status="in_progress",
+        due_date="2027-01-01",
+    )
+    create(
+        client,
+        user_headers,
+        title="Plan sprint",
+        priority="low",
+        description="bug triage too",
+        due_date="2027-02-01",
+    )
+    create(client, user_headers, title="Deploy", priority="high", status="done")
+
+    def titles(**params):
+        items = client.get(f"{API}/tasks", params=params | {"sort": "title"}, headers=user_headers).json()[
+            "items"
+        ]
+        return [t["title"] for t in items]
+
+    assert titles(priority="high") == ["Deploy", "Fix login bug"]
+    assert titles(status="in_progress") == ["Fix login bug"]
+    assert titles(q="BUG") == ["Fix login bug", "Plan sprint"]  # title or description, case-insensitive
+    assert titles(due_before="2027-01-15") == ["Fix login bug"]
+    assert titles(due_after="2027-01-15") == ["Plan sprint"]
+    assert titles(priority="high", status="done") == ["Deploy"]
+
+
+def test_sorting(client, user_headers):
+    create(client, user_headers, title="B", due_date="2027-03-01")
+    create(client, user_headers, title="A", due_date="2027-01-01")
+    create(client, user_headers, title="C", due_date="2027-02-01")
+
+    def order(sort):
+        items = client.get(f"{API}/tasks", params={"sort": sort}, headers=user_headers).json()["items"]
+        return [t["title"] for t in items]
+
+    assert order("due_date") == ["A", "C", "B"]
+    assert order("-due_date") == ["B", "C", "A"]
+    assert order("-title") == ["C", "B", "A"]
+    assert order("-created_at") == ["C", "A", "B"]
+    assert client.get(f"{API}/tasks", params={"sort": "owner"}, headers=user_headers).status_code == 422
+
+
+def test_deleting_user_cascades_tasks(client, make_user, db_session):
+    from app.models.task import Task
+
+    user = make_user()
+    create(client, auth_headers(client, user.email))
+    db_session.delete(user)
+    db_session.commit()
+    assert db_session.query(Task).count() == 0

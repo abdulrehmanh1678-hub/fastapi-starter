@@ -1,0 +1,56 @@
+from tests.conftest import API, auth_headers
+
+
+def test_update_me(client, make_user):
+    user = make_user("me@example.com")
+    headers = auth_headers(client, user.email)
+    resp = client.patch(f"{API}/users/me", json={"full_name": "Renamed"}, headers=headers)
+    assert resp.status_code == 200
+    assert resp.json()["full_name"] == "Renamed"
+
+
+def test_change_password(client, make_user):
+    user = make_user("pw@example.com")
+    headers = auth_headers(client, user.email)
+    resp = client.patch(f"{API}/users/me", json={"password": "a-brand-new-password"}, headers=headers)
+    assert resp.status_code == 200
+    old = client.post(f"{API}/auth/login", data={"username": user.email, "password": "correct-horse-battery"})
+    assert old.status_code == 401
+    auth_headers(client, user.email, "a-brand-new-password")
+
+
+def test_regular_user_cannot_list_users(client, user_headers):
+    assert client.get(f"{API}/users", headers=user_headers).status_code == 403
+
+
+def test_admin_lists_and_filters_users(client, admin_headers, make_user):
+    make_user()
+    make_user()
+    resp = client.get(f"{API}/users", headers=admin_headers)
+    assert resp.status_code == 200
+    assert resp.json()["total"] == 3
+
+    admins = client.get(f"{API}/users", params={"role": "admin"}, headers=admin_headers).json()
+    assert admins["total"] == 1
+
+    active = client.get(f"{API}/users", params={"is_active": True}, headers=admin_headers).json()
+    assert active["total"] == 3
+
+
+def test_admin_gets_and_updates_user(client, admin_headers, make_user):
+    target = make_user("target@example.com")
+    resp = client.get(f"{API}/users/{target.id}", headers=admin_headers)
+    assert resp.status_code == 200
+
+    resp = client.patch(
+        f"{API}/users/{target.id}", json={"role": "admin", "is_active": False}, headers=admin_headers
+    )
+    assert resp.status_code == 200
+    assert resp.json()["role"] == "admin"
+    assert resp.json()["is_active"] is False
+
+
+def test_admin_get_missing_user(client, admin_headers):
+    resp = client.get(f"{API}/users/9999", headers=admin_headers)
+    assert resp.status_code == 404
+    assert resp.json()["code"] == "not_found"
