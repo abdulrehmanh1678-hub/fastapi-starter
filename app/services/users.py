@@ -1,0 +1,72 @@
+import logging
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.exceptions import ConflictError, NotFoundError
+from app.core.security import hash_password, verify_password
+from app.models.user import Role, User
+from app.schemas.user import UserAdminUpdate, UserCreate, UserUpdateMe
+
+logger = logging.getLogger(__name__)
+
+
+def get_by_email(db: Session, email: str) -> User | None:
+    return db.scalar(select(User).where(User.email == email.lower()))
+
+
+def get(db: Session, user_id: int) -> User:
+    user = db.get(User, user_id)
+    if user is None:
+        raise NotFoundError("User not found")
+    return user
+
+
+def create(db: Session, data: UserCreate, role: Role = Role.USER) -> User:
+    if get_by_email(db, data.email):
+        raise ConflictError("Email already registered")
+    user = User(
+        email=data.email.lower(),
+        full_name=data.full_name,
+        hashed_password=hash_password(data.password),
+        role=role,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    logger.info("user registered", extra={"user_id": user.id})
+    return user
+
+
+def authenticate(db: Session, email: str, password: str) -> User | None:
+    user = get_by_email(db, email)
+    if user is None or not verify_password(password, user.hashed_password):
+        return None
+    return user
+
+
+def update_me(db: Session, user: User, data: UserUpdateMe) -> User:
+    if data.full_name is not None:
+        user.full_name = data.full_name
+    if data.password is not None:
+        user.hashed_password = hash_password(data.password)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+def admin_update(db: Session, user: User, data: UserAdminUpdate) -> User:
+    for field, value in data.model_dump(exclude_unset=True).items():
+        setattr(user, field, value)
+    db.commit()
+    db.refresh(user)
+    logger.info("user updated by admin", extra={"user_id": user.id})
+    return user
+
+
+def ensure_admin(db: Session, email: str, password: str) -> User:
+    """Create the bootstrap admin if it doesn't exist yet. Safe to call on every start."""
+    existing = get_by_email(db, email)
+    if existing:
+        return existing
+    return create(db, UserCreate(email=email, password=password), role=Role.ADMIN)
