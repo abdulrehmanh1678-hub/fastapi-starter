@@ -17,7 +17,9 @@ def _fits_bcrypt(password: str) -> str:
 
 
 Password = Annotated[
-    str, Field(min_length=8, max_length=72, description="8 to 72 characters"), AfterValidator(_fits_bcrypt)
+    CleanStr,
+    Field(min_length=8, max_length=72, description="8 to 72 characters"),
+    AfterValidator(_fits_bcrypt),
 ]
 
 

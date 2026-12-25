@@ -1,6 +1,8 @@
+import json
 from datetime import timedelta
 
 import jwt
+import pytest
 
 from app.core.security import create_token
 from app.services import users as user_service
@@ -44,6 +46,15 @@ def test_a_password_that_bcrypt_cannot_read_whole_is_refused(client, user_header
     assert client.post(f"{API}/auth/password", json=change, headers=user_headers).status_code == 422
     fits = {"email": "new@example.com", "password": "\u067e" * 36}
     assert client.post(f"{API}/auth/register", json=fits).status_code == 201
+
+
+@pytest.mark.parametrize("password", ["secret-\0-word", "secret-\ud83c-word", "secr3t"])
+def test_a_refused_password_is_not_sent_back(client, password):
+    body = json.dumps({"email": "new@example.com", "password": password})
+    resp = client.post(f"{API}/auth/register", content=body, headers={"Content-Type": "application/json"})
+    assert resp.status_code == 422
+    assert resp.json()["detail"][0]["loc"] == ["body", "password"]
+    assert "secr" not in resp.text
 
 
 def test_login_wrong_password(client, make_user):

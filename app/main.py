@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -15,7 +16,7 @@ from app import __version__
 from app.api.router import api_router
 from app.api.routes import health
 from app.core.config import Settings, get_settings
-from app.core.exceptions import AppError, app_error_handler
+from app.core.exceptions import AppError, app_error_handler, invalid_request_handler
 from app.core.logging import configure_logging
 from app.db.session import SessionLocal
 
@@ -89,6 +90,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     app.add_exception_handler(AppError, app_error_handler)
+    app.add_exception_handler(RequestValidationError, invalid_request_handler)
     app.include_router(health.router)
     app.include_router(api_router, prefix=settings.api_v1_prefix)
     return app

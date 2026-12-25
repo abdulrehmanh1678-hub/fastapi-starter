@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from app.models.user import Role
@@ -120,9 +122,16 @@ def test_numbers_that_no_column_can_hold(client, admin_headers, path):
     assert client.get(f"{API}/{path}", headers=admin_headers).status_code == 422
 
 
-def test_a_nul_character_is_refused_before_the_database_sees_it(client, user_headers):
-    for fields in ({"title": "a\0b"}, {"title": "ok", "description": "a\0b"}):
-        assert client.post(f"{API}/tasks", json=fields, headers=user_headers).status_code == 422
+def test_text_that_cannot_be_stored_is_refused_before_the_database_sees_it(client, user_headers):
+    headers = user_headers | {"Content-Type": "application/json"}
+    for bad in ("a\0b", "half an emoji \ud83c"):
+        for fields in (
+            {"title": bad},
+            {"title": "ok", "description": bad},
+            {"title": "ok", bad: 1, "status": 1},
+        ):
+            resp = client.post(f"{API}/tasks", content=json.dumps(fields), headers=headers)
+            assert resp.status_code == 422, resp.text
     assert client.get(f"{API}/tasks", params={"q": "a\0b"}, headers=user_headers).status_code == 422
     assert client.patch(f"{API}/users/me", json={"full_name": "\0"}, headers=user_headers).status_code == 422
 

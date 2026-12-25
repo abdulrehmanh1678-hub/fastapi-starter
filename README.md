@@ -17,7 +17,7 @@ Use it as the starting point for a new backend, or as a reference for how the pi
 - **Database:** SQLAlchemy 2 typed models, Alembic migrations, SQLite by default and PostgreSQL through one env var
 - **Config:** Pydantic Settings reading from environment variables or `.env`
 - **Observability:** structured logs (key=value in development, JSON in production), request timing, liveness and readiness probes, and a request ID that leads from an error response to its traceback in the log
-- **Quality:** 79 tests at 99% coverage, ruff lint and format, GitHub Actions on Python 3.12 and 3.13 against SQLite and PostgreSQL
+- **Quality:** 82 tests at 99% coverage, ruff lint and format, GitHub Actions on Python 3.12 and 3.13 against SQLite and PostgreSQL
 - **Deploy:** multi-stage Dockerfile running as a non-root user, health check, docker-compose with PostgreSQL, migrations applied on start
 
 ## Quick start

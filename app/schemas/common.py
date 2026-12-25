@@ -1,3 +1,4 @@
+import re
 from typing import Annotated, Any
 
 from fastapi import Path, Query
@@ -11,14 +12,17 @@ PageNumber = Annotated[int, Query(ge=1, le=1_000_000)]
 PageSize = Annotated[int, Query(ge=1, le=100)]
 
 
-def _no_nul(value: str) -> str:
-    if "\0" in value:
-        raise ValueError("Can't contain the NUL character")
+# JSON can carry both of these: NUL, which PostgreSQL can't store, and half of an emoji, which nothing can.
+_UNSTORABLE = re.compile("[\\0\\ud800-\\udfff]")
+
+
+def _storable(value: str) -> str:
+    if _UNSTORABLE.search(value):
+        raise ValueError("Has a character that can't be stored")
     return value
 
 
-# PostgreSQL can't store a NUL in text, and JSON can carry one.
-CleanStr = Annotated[str, AfterValidator(_no_nul)]
+CleanStr = Annotated[str, AfterValidator(_storable)]
 
 
 def not_null(value: Any) -> Any:

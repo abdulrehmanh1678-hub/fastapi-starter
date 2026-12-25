@@ -1,6 +1,9 @@
 """Domain errors mapped to HTTP responses in one place."""
 
-from fastapi import Request, status
+import json
+
+from fastapi import Request, Response, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 
@@ -35,3 +38,14 @@ async def app_error_handler(_: Request, exc: Exception) -> JSONResponse:
         status_code=exc.status_code,
         content={"detail": exc.detail, "code": exc.code},
     )
+
+
+async def invalid_request_handler(_: Request, exc: Exception) -> Response:
+    """Which fields are wrong and why, without the input that FastAPI repeats: it can be a password.
+
+    json.dumps writes ASCII only, so that half of an emoji in a field's name doesn't break the answer.
+    """
+    if not isinstance(exc, RequestValidationError):  # pragma: no cover - registered only for this one
+        raise exc
+    problems = [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()]
+    return Response(json.dumps({"detail": problems}), 422, media_type="application/json")
