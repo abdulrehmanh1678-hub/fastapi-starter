@@ -1,11 +1,9 @@
-from typing import Annotated
-
-from fastapi import APIRouter, Query
+from fastapi import APIRouter
 from sqlalchemy import select
 
 from app.api.deps import AdminUser, CurrentUser, DbSession
 from app.models.user import Role, User
-from app.schemas.common import Page
+from app.schemas.common import ItemId, Page, PageNumber, PageSize
 from app.schemas.user import UserAdminUpdate, UserRead, UserUpdateMe
 from app.services import users as user_service
 from app.services.pagination import paginate
@@ -22,8 +20,8 @@ def update_me(data: UserUpdateMe, user: CurrentUser, db: DbSession) -> User:
 def list_users(
     _: AdminUser,
     db: DbSession,
-    page: Annotated[int, Query(ge=1)] = 1,
-    size: Annotated[int, Query(ge=1, le=100)] = 20,
+    page: PageNumber = 1,
+    size: PageSize = 20,
     role: Role | None = None,
     is_active: bool | None = None,
 ) -> dict:
@@ -36,10 +34,10 @@ def list_users(
 
 
 @router.get("/{user_id}", response_model=UserRead, summary="Get a user (admin only)")
-def get_user(user_id: int, _: AdminUser, db: DbSession) -> User:
+def get_user(user_id: ItemId, _: AdminUser, db: DbSession) -> User:
     return user_service.get(db, user_id)
 
 
 @router.patch("/{user_id}", response_model=UserRead, summary="Change role or status (admin only)")
-def update_user(user_id: int, data: UserAdminUpdate, _: AdminUser, db: DbSession) -> User:
+def update_user(user_id: ItemId, data: UserAdminUpdate, _: AdminUser, db: DbSession) -> User:
     return user_service.admin_update(db, user_service.get(db, user_id), data)

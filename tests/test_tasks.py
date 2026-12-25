@@ -106,6 +106,21 @@ def test_page_size_bounds(client, user_headers, size):
     assert client.get(f"{API}/tasks", params={"size": size}, headers=user_headers).status_code == 422
 
 
+HUGE = 99999999999999999999
+
+
+@pytest.mark.parametrize("path", [f"tasks/{HUGE}", "tasks/0", f"tasks?page={HUGE}", f"tasks?owner_id={HUGE}"])
+def test_numbers_that_no_column_can_hold(client, admin_headers, path):
+    assert client.get(f"{API}/{path}", headers=admin_headers).status_code == 422
+
+
+def test_a_nul_character_is_refused_before_the_database_sees_it(client, user_headers):
+    for fields in ({"title": "a\0b"}, {"title": "ok", "description": "a\0b"}):
+        assert client.post(f"{API}/tasks", json=fields, headers=user_headers).status_code == 422
+    assert client.get(f"{API}/tasks", params={"q": "a\0b"}, headers=user_headers).status_code == 422
+    assert client.patch(f"{API}/users/me", json={"full_name": "\0"}, headers=user_headers).status_code == 422
+
+
 def test_filters(client, user_headers):
     create(
         client,

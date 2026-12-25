@@ -4,7 +4,7 @@ from typing import Annotated
 from pydantic import AfterValidator, BaseModel, EmailStr, Field, field_validator
 
 from app.models.user import Role
-from app.schemas.common import ORMModel, not_null
+from app.schemas.common import CleanStr, ORMModel, not_null
 
 
 def _fits_bcrypt(password: str) -> str:
@@ -23,7 +23,7 @@ Password = Annotated[
 
 class UserBase(BaseModel):
     email: EmailStr
-    full_name: str | None = Field(default=None, max_length=200)
+    full_name: CleanStr | None = Field(default=None, max_length=200)
 
 
 class UserCreate(UserBase):
@@ -31,12 +31,12 @@ class UserCreate(UserBase):
 
 
 class UserUpdateMe(BaseModel):
-    full_name: str | None = Field(default=None, max_length=200)
+    full_name: CleanStr | None = Field(default=None, max_length=200)
     password: Password | None = None
 
 
 class UserAdminUpdate(BaseModel):
-    full_name: str | None = Field(default=None, max_length=200)
+    full_name: CleanStr | None = Field(default=None, max_length=200)
     role: Role | None = None
     is_active: bool | None = None
 
