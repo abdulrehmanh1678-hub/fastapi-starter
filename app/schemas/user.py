@@ -1,9 +1,24 @@
 from datetime import datetime
+from typing import Annotated
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import AfterValidator, BaseModel, EmailStr, Field
 
 from app.models.user import Role
 from app.schemas.common import ORMModel
+
+
+def _fits_bcrypt(password: str) -> str:
+    """bcrypt reads 72 bytes at most, and many letters outside English take two or more."""
+    if len(password.encode("utf-8")) > 72:
+        raise ValueError(
+            "Password is too long: at most 72 bytes, and letters with accents count for two or more"
+        )
+    return password
+
+
+Password = Annotated[
+    str, Field(min_length=8, max_length=72, description="8 to 72 characters"), AfterValidator(_fits_bcrypt)
+]
 
 
 class UserBase(BaseModel):
@@ -12,12 +27,12 @@ class UserBase(BaseModel):
 
 
 class UserCreate(UserBase):
-    password: str = Field(min_length=8, max_length=72, description="8 to 72 characters")
+    password: Password
 
 
 class UserUpdateMe(BaseModel):
     full_name: str | None = Field(default=None, max_length=200)
-    password: str | None = Field(default=None, min_length=8, max_length=72)
+    password: Password | None = None
 
 
 class UserAdminUpdate(BaseModel):

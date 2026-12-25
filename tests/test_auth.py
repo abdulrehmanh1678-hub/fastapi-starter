@@ -32,6 +32,16 @@ def test_register_validates_input(client):
     assert resp.status_code == 422
 
 
+def test_a_password_that_bcrypt_cannot_read_whole_is_refused(client, user_headers):
+    long = "\u067e" * 40  # 40 letters, 80 bytes
+    resp = client.post(f"{API}/auth/register", json={"email": "new@example.com", "password": long})
+    assert resp.status_code == 422
+    assert "72 bytes" in resp.text
+    assert client.patch(f"{API}/users/me", json={"password": long}, headers=user_headers).status_code == 422
+    fits = {"email": "new@example.com", "password": "\u067e" * 36}
+    assert client.post(f"{API}/auth/register", json=fits).status_code == 201
+
+
 def test_login_wrong_password(client, make_user):
     make_user("bob@example.com")
     resp = client.post(
