@@ -1,3 +1,5 @@
+import pytest
+
 from tests.conftest import API, auth_headers
 
 
@@ -54,3 +56,9 @@ def test_admin_get_missing_user(client, admin_headers):
     resp = client.get(f"{API}/users/9999", headers=admin_headers)
     assert resp.status_code == 404
     assert resp.json()["code"] == "not_found"
+
+
+@pytest.mark.parametrize("field", ["role", "is_active"])
+def test_null_does_not_empty_a_role_or_status(client, admin_headers, make_user, field):
+    resp = client.patch(f"{API}/users/{make_user().id}", json={field: None}, headers=admin_headers)
+    assert resp.status_code == 422

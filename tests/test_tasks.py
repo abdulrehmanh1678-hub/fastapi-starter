@@ -35,6 +35,16 @@ def test_validation(client, user_headers):
     assert resp.status_code == 422
 
 
+@pytest.mark.parametrize("field", ["title", "status", "priority"])
+def test_null_does_not_empty_a_field_that_every_task_has(client, user_headers, field):
+    url = f"{API}/tasks/{create(client, user_headers, due_date='2027-01-15')['id']}"
+    resp = client.patch(url, json={field: None}, headers=user_headers)
+    assert resp.status_code == 422
+    assert "Can't be null" in resp.text
+    cleared = client.patch(url, json={"due_date": None}, headers=user_headers)
+    assert (cleared.status_code, cleared.json()["due_date"]) == (200, None)
+
+
 def test_users_cannot_see_each_others_tasks(client, make_user):
     a = make_user("a@example.com")
     b = make_user("b@example.com")

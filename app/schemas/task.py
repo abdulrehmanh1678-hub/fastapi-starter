@@ -1,9 +1,9 @@
 from datetime import date, datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.models.task import TaskPriority, TaskStatus
-from app.schemas.common import ORMModel
+from app.schemas.common import ORMModel, not_null
 
 
 class TaskBase(BaseModel):
@@ -26,6 +26,8 @@ class TaskUpdate(BaseModel):
     status: TaskStatus | None = None
     priority: TaskPriority | None = None
     due_date: date | None = None
+
+    _never_empty = field_validator("title", "status", "priority")(not_null)
 
 
 class TaskRead(ORMModel, TaskBase):

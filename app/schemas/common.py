@@ -1,4 +1,13 @@
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field
+
+
+def not_null(value: Any) -> Any:
+    """For partial updates: leaving a field out keeps it, and null is refused where the column can't be empty."""
+    if value is None:
+        raise ValueError("Can't be null. Leave the field out to keep it as it is")
+    return value
 
 
 class ORMModel(BaseModel):
