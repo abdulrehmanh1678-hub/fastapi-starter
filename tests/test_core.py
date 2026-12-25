@@ -1,8 +1,12 @@
 import json
 import logging
+import re
+from pathlib import Path
 
+import pytest
 from alembic import command
 from alembic.config import Config
+from pydantic import ValidationError
 from sqlalchemy import create_engine, inspect, text
 
 from app.core.config import Settings
@@ -24,6 +28,28 @@ def test_postgres_scheme_is_normalised():
     assert s.database_url.startswith("postgresql+psycopg2://")
     assert not s.is_sqlite
     assert Settings(database_url="sqlite:///x.db").is_sqlite
+
+
+def test_production_does_not_start_with_a_secret_from_the_repository():
+    root = Path(__file__).parent.parent
+    printed = {
+        Settings.model_fields["secret_key"].default,
+        re.search(r"^SECRET_KEY=(\S+)", (root / ".env.example").read_text(), re.M)[1],
+        re.search(r"SECRET_KEY:-([^}]+)", (root / "docker-compose.yml").read_text())[1],
+    }
+    assert len(printed) == 3
+    for secret in printed:
+        with pytest.raises(ValidationError, match="Make your own"):
+            Settings(secret_key=secret, environment="production")
+        assert Settings(secret_key=secret, environment="development").secret_key == secret
+    assert Settings(secret_key="k" * 40, environment="production").environment == "production"
+
+
+def test_a_settings_error_does_not_print_the_secret():
+    with pytest.raises(ValidationError) as error:
+        Settings(secret_key="too-short-but-mine")
+    assert "secret_key" in str(error.value)
+    assert "too-short-but-mine" not in str(error.value)
 
 
 def test_json_formatter_includes_extras():

@@ -3,12 +3,22 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Each of these is printed in this repository, so anyone can sign a token with it.
+PUBLISHED_SECRETS = {
+    "change-me-in-production-please-use-a-long-random-string",
+    "replace-me-with-a-long-random-string-at-least-32-chars",
+    "dev-only-secret-key-change-me-before-deploying",
+}
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    # hide_input_in_errors: a setting that fails its check must not end up in the logs.
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="ignore", hide_input_in_errors=True
+    )
 
     app_name: str = "FastAPI Starter"
     environment: Literal["development", "test", "production"] = "development"
@@ -42,6 +52,15 @@ class Settings(BaseSettings):
         if value.startswith("postgres://"):
             return value.replace("postgres://", "postgresql+psycopg2://", 1)
         return value
+
+    @model_validator(mode="after")
+    def _refuse_a_published_secret(self) -> "Settings":
+        if self.environment == "production" and self.secret_key in PUBLISHED_SECRETS:
+            raise ValueError(
+                "SECRET_KEY is still an example from the repository. Make your own with: "
+                'python -c "import secrets; print(secrets.token_urlsafe(48))"'
+            )
+        return self
 
     @property
     def is_sqlite(self) -> bool:

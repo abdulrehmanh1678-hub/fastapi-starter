@@ -51,7 +51,8 @@ All settings come from environment variables (or `.env`). See [`.env.example`](.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `DATABASE_URL` | `sqlite:///./app.db` | Any SQLAlchemy URL, e.g. `postgresql+psycopg2://user:pass@host/db` |
-| `SECRET_KEY` | dev placeholder | Signs JWTs. Must be set to a long random value in production |
+| `SECRET_KEY` | dev placeholder | Signs JWTs. With `ENVIRONMENT=production` the app doesn't start until it is your own |
+| `ENVIRONMENT` | `development` | `development`, `test` or `production` |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `15` | Access token lifetime |
 | `REFRESH_TOKEN_EXPIRE_MINUTES` | `10080` | Refresh token lifetime (7 days) |
 | `CORS_ORIGINS` | `["http://localhost:3000"]` | Allowed browser origins (JSON list) |
