@@ -8,6 +8,7 @@ os.environ.setdefault("LOG_LEVEL", "WARNING")
 
 from collections.abc import Callable, Iterator
 
+import bcrypt
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -27,6 +28,13 @@ PASSWORD = "correct-horse-battery"
 
 # Set TEST_DATABASE_URL (e.g. a PostgreSQL URL) to run the suite against a real server.
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
+
+
+@pytest.fixture(autouse=True)
+def quick_hashes(monkeypatch):
+    """bcrypt is slow on purpose. The tests hash hundreds of times, so they use its lowest cost."""
+    gensalt = bcrypt.gensalt
+    monkeypatch.setattr(bcrypt, "gensalt", lambda: gensalt(rounds=4))
 
 
 def _make_engine():
