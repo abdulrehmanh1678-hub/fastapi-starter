@@ -64,6 +64,16 @@ def test_null_does_not_empty_a_role_or_status(client, admin_headers, make_user, 
     assert resp.status_code == 422
 
 
+@pytest.mark.parametrize("change", [{"role": "user"}, {"is_active": False}])
+def test_an_admin_cannot_lock_themself_out(client, admin_headers, make_user, change):
+    me = client.get(f"{API}/auth/me", headers=admin_headers).json()["id"]
+    assert client.patch(f"{API}/users/{me}", json=change, headers=admin_headers).status_code == 409
+    kept = {"role": "admin", "is_active": True, "full_name": "The Admin"}
+    assert client.patch(f"{API}/users/{me}", json=kept, headers=admin_headers).status_code == 200
+    second = make_user(role=Role.ADMIN).id
+    assert client.patch(f"{API}/users/{second}", json=change, headers=admin_headers).status_code == 200
+
+
 @pytest.fixture
 def looks_free(monkeypatch):
     """What a request sees when another one takes the email between its check and its insert."""

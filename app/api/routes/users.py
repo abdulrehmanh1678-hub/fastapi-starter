@@ -39,5 +39,5 @@ def get_user(user_id: ItemId, _: AdminUser, db: DbSession) -> User:
 
 
 @router.patch("/{user_id}", response_model=UserRead, summary="Change role or status (admin only)")
-def update_user(user_id: ItemId, data: UserAdminUpdate, _: AdminUser, db: DbSession) -> User:
-    return user_service.admin_update(db, user_service.get(db, user_id), data)
+def update_user(user_id: ItemId, data: UserAdminUpdate, admin: AdminUser, db: DbSession) -> User:
+    return user_service.admin_update(db, admin, user_service.get(db, user_id), data)

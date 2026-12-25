@@ -13,6 +13,8 @@ from app.schemas.user import UserAdminUpdate, UserCreate, UserUpdateMe
 
 logger = logging.getLogger(__name__)
 
+_POWERS = ("role", "is_active")
+
 
 def get_by_email(db: Session, email: str) -> User | None:
     return db.scalar(select(User).where(User.email == email.lower()))
@@ -81,8 +83,13 @@ def change_password(db: Session, user: User, current: str, new: str) -> User:
     return user
 
 
-def admin_update(db: Session, user: User, data: UserAdminUpdate) -> User:
-    for field, value in data.model_dump(exclude_unset=True).items():
+def admin_update(db: Session, admin: User, user: User, data: UserAdminUpdate) -> User:
+    changes = data.model_dump(exclude_unset=True)
+    if user.id == admin.id and any(
+        getattr(user, key) != changes.get(key, getattr(user, key)) for key in _POWERS
+    ):
+        raise ConflictError("You can't take away your own admin role or access. Ask another admin to")
+    for field, value in changes.items():
         setattr(user, field, value)
     db.commit()
     db.refresh(user)
