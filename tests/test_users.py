@@ -1,6 +1,8 @@
 import pytest
 
-from tests.conftest import API, auth_headers
+from app.models.user import Role
+from app.services import users as user_service
+from tests.conftest import API, PASSWORD, auth_headers
 
 
 def test_update_me(client, make_user):
@@ -60,3 +62,20 @@ def test_admin_get_missing_user(client, admin_headers):
 def test_null_does_not_empty_a_role_or_status(client, admin_headers, make_user, field):
     resp = client.patch(f"{API}/users/{make_user().id}", json={field: None}, headers=admin_headers)
     assert resp.status_code == 422
+
+
+@pytest.fixture
+def looks_free(monkeypatch):
+    """What a request sees when another one takes the email between its check and its insert."""
+    monkeypatch.setattr(user_service, "get_by_email", lambda db, email: None)
+
+
+def test_two_sign_ups_at_once_give_one_account(client, make_user, looks_free):
+    make_user("taken@example.com")
+    resp = client.post(f"{API}/auth/register", json={"email": "Taken@example.com", "password": PASSWORD})
+    assert (resp.status_code, resp.json()["detail"]) == (409, "Email already registered")
+
+
+def test_several_workers_can_start_at_once(db_session, make_user, looks_free):
+    first = make_user("admin@example.com", role=Role.ADMIN)
+    assert user_service.ensure_admin(db_session, "admin@example.com", PASSWORD).id == first.id

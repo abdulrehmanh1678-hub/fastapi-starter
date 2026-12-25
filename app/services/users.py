@@ -3,6 +3,7 @@ from functools import lru_cache
 from secrets import token_urlsafe
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import ConflictError, NotFoundError, PermissionDeniedError
@@ -34,7 +35,11 @@ def create(db: Session, data: UserCreate, role: Role = Role.USER) -> User:
         role=role,
     )
     db.add(user)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:  # somebody else took the email since the look above
+        db.rollback()
+        raise ConflictError("Email already registered") from None
     db.refresh(user)
     logger.info("user registered", extra={"user_id": user.id})
     return user
@@ -90,4 +95,7 @@ def ensure_admin(db: Session, email: str, password: str) -> User:
     existing = get_by_email(db, email)
     if existing:
         return existing
-    return create(db, UserCreate(email=email, password=password), role=Role.ADMIN)
+    try:
+        return create(db, UserCreate(email=email, password=password), role=Role.ADMIN)
+    except ConflictError:  # several workers start at once, and another one was first
+        return db.scalars(select(User).where(User.email == email.lower())).one()
