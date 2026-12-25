@@ -2,9 +2,11 @@
 
 import json
 import logging
+import re
 import sys
 from datetime import UTC, datetime
 
+_PLAIN = re.compile(r"[\x21\x23-\x7e]+")
 _RESERVED = set(logging.LogRecord("", 0, "", 0, "", None, None).__dict__) | {"message", "asctime"}
 
 
@@ -30,8 +32,14 @@ class KeyValueFormatter(logging.Formatter):
         base = super().format(record)
         extras = {k: v for k, v in record.__dict__.items() if k not in _RESERVED and not k.startswith("_")}
         if extras:
-            base += " " + " ".join(f"{k}={v}" for k, v in extras.items())
+            base += " " + " ".join(f"{k}={self._quoted(v)}" for k, v in extras.items())
         return base
+
+    @staticmethod
+    def _quoted(value: object) -> str:
+        """A value with a space or a line break in it could pass for more fields, or for another line."""
+        text = str(value)
+        return text if _PLAIN.fullmatch(text) else json.dumps(text)
 
 
 def configure_logging(level: str = "INFO", json_output: bool = False) -> None:
