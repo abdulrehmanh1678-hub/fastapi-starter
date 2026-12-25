@@ -1,6 +1,7 @@
 from datetime import timedelta
 
 from app.core.security import create_token
+from app.services import users as user_service
 from tests.conftest import API, PASSWORD, auth_headers, login
 
 
@@ -53,6 +54,16 @@ def test_login_wrong_password(client, make_user):
 def test_login_unknown_user(client):
     resp = client.post(f"{API}/auth/login", data={"username": "ghost@example.com", "password": PASSWORD})
     assert resp.status_code == 401
+
+
+def test_an_unknown_email_costs_as_much_as_a_wrong_password(client, make_user, monkeypatch):
+    checked = []
+    monkeypatch.setattr(user_service, "verify_password", lambda *args: checked.append(args) or False)
+    for email in (make_user().email, "nobody@example.com"):
+        resp = client.post(f"{API}/auth/login", data={"username": email, "password": "wrong-password"})
+        assert resp.status_code == 401
+    assert len(checked) == 2
+    assert all(hashed.startswith("$2b$") for _, hashed in checked)
 
 
 def test_inactive_user_cannot_login(client, make_user, db_session):

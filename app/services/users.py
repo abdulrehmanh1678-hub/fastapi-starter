@@ -1,4 +1,6 @@
 import logging
+from functools import lru_cache
+from secrets import token_urlsafe
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -38,11 +40,16 @@ def create(db: Session, data: UserCreate, role: Role = Role.USER) -> User:
     return user
 
 
+@lru_cache
+def _nobodys_hash() -> str:
+    return hash_password(token_urlsafe(16))
+
+
 def authenticate(db: Session, email: str, password: str) -> User | None:
     user = get_by_email(db, email)
-    if user is None or not verify_password(password, user.hashed_password):
-        return None
-    return user
+    # An unknown email gets a hash to check too. Answering sooner would tell which emails have an account.
+    matches = verify_password(password, user.hashed_password if user else _nobodys_hash())
+    return user if matches else None
 
 
 def update_me(db: Session, user: User, data: UserUpdateMe) -> User:
