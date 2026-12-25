@@ -1,5 +1,7 @@
 from pydantic import BaseModel
 
+from app.schemas.user import Password
+
 
 class TokenPair(BaseModel):
     access_token: str
@@ -9,3 +11,8 @@ class TokenPair(BaseModel):
 
 class RefreshRequest(BaseModel):
     refresh_token: str
+
+
+class PasswordChange(BaseModel):
+    current_password: str
+    new_password: Password

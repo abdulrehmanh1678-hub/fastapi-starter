@@ -23,7 +23,13 @@ def verify_password(password: str, hashed: str) -> bool:
         return False
 
 
-def create_token(subject: str | int, token_type: TokenType, expires_delta: timedelta | None = None) -> str:
+def create_token(
+    subject: str | int,
+    token_type: TokenType,
+    expires_delta: timedelta | None = None,
+    *,
+    version: int = 0,
+) -> str:
     settings = get_settings()
     if expires_delta is None:
         minutes = (
@@ -36,6 +42,7 @@ def create_token(subject: str | int, token_type: TokenType, expires_delta: timed
     payload: dict[str, Any] = {
         "sub": str(subject),
         "type": token_type,
+        "ver": version,
         "iat": now,
         "exp": now + expires_delta,
         "jti": uuid.uuid4().hex,

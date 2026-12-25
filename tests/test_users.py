@@ -11,14 +11,12 @@ def test_update_me(client, make_user):
     assert resp.json()["full_name"] == "Renamed"
 
 
-def test_change_password(client, make_user):
-    user = make_user("pw@example.com")
-    headers = auth_headers(client, user.email)
-    resp = client.patch(f"{API}/users/me", json={"password": "a-brand-new-password"}, headers=headers)
-    assert resp.status_code == 200
-    old = client.post(f"{API}/auth/login", data={"username": user.email, "password": "correct-horse-battery"})
-    assert old.status_code == 401
-    auth_headers(client, user.email, "a-brand-new-password")
+def test_update_me_clears_a_name_and_refuses_what_it_does_not_change(client, user_headers):
+    client.patch(f"{API}/users/me", json={"full_name": "Named"}, headers=user_headers)
+    cleared = client.patch(f"{API}/users/me", json={"full_name": None}, headers=user_headers)
+    assert cleared.json()["full_name"] is None
+    for fields in ({"password": "a-brand-new-password"}, {"role": "admin"}):
+        assert client.patch(f"{API}/users/me", json=fields, headers=user_headers).status_code == 422
 
 
 def test_regular_user_cannot_list_users(client, user_headers):

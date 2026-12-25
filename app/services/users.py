@@ -5,7 +5,7 @@ from secrets import token_urlsafe
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import ConflictError, NotFoundError
+from app.core.exceptions import ConflictError, NotFoundError, PermissionDeniedError
 from app.core.security import hash_password, verify_password
 from app.models.user import Role, User
 from app.schemas.user import UserAdminUpdate, UserCreate, UserUpdateMe
@@ -53,12 +53,26 @@ def authenticate(db: Session, email: str, password: str) -> User | None:
 
 
 def update_me(db: Session, user: User, data: UserUpdateMe) -> User:
-    if data.full_name is not None:
-        user.full_name = data.full_name
-    if data.password is not None:
-        user.hashed_password = hash_password(data.password)
+    for field, value in data.model_dump(exclude_unset=True).items():
+        setattr(user, field, value)
     db.commit()
     db.refresh(user)
+    return user
+
+
+def end_sessions(db: Session, user: User) -> None:
+    """Every token issued to this user so far stops working."""
+    user.token_version = User.token_version + 1  # counted by the database, in case two requests do it at once
+    db.commit()
+    db.refresh(user)
+    logger.info("sessions ended", extra={"user_id": user.id})
+
+
+def change_password(db: Session, user: User, current: str, new: str) -> User:
+    if not verify_password(current, user.hashed_password):
+        raise PermissionDeniedError("Current password is wrong")
+    user.hashed_password = hash_password(new)
+    end_sessions(db, user)
     return user
 
 

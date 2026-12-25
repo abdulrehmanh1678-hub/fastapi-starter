@@ -1,5 +1,7 @@
 from datetime import timedelta
 
+import jwt
+
 from app.core.security import create_token
 from app.services import users as user_service
 from tests.conftest import API, PASSWORD, auth_headers, login
@@ -38,7 +40,8 @@ def test_a_password_that_bcrypt_cannot_read_whole_is_refused(client, user_header
     resp = client.post(f"{API}/auth/register", json={"email": "new@example.com", "password": long})
     assert resp.status_code == 422
     assert "72 bytes" in resp.text
-    assert client.patch(f"{API}/users/me", json={"password": long}, headers=user_headers).status_code == 422
+    change = {"current_password": PASSWORD, "new_password": long}
+    assert client.post(f"{API}/auth/password", json=change, headers=user_headers).status_code == 422
     fits = {"email": "new@example.com", "password": "\u067e" * 36}
     assert client.post(f"{API}/auth/register", json=fits).status_code == 201
 
@@ -138,3 +141,59 @@ def test_refresh_rejects_inactive_user(client, make_user, db_session):
     db_session.commit()
     resp = client.post(f"{API}/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
     assert resp.status_code == 401
+
+
+NEW_PASSWORD = "a-brand-new-password"
+
+
+def bearer(tokens):
+    return {"Authorization": f"Bearer {tokens['access_token']}"}
+
+
+def works(client, tokens):
+    """Whether the access token still opens the account, and the refresh token still gives a new pair."""
+    me = client.get(f"{API}/auth/me", headers=bearer(tokens)).status_code
+    renewed = client.post(f"{API}/auth/refresh", json={"refresh_token": tokens["refresh_token"]}).status_code
+    assert {me, renewed} in ({200}, {401})
+    return me == 200
+
+
+def test_changing_the_password_signs_out_everyone_else(client, make_user):
+    user = make_user()
+    stolen, mine = login(client, user.email), login(client, user.email)
+    assert works(client, stolen)
+    change = {"current_password": PASSWORD, "new_password": NEW_PASSWORD}
+    resp = client.post(f"{API}/auth/password", json=change, headers=bearer(mine))
+    assert resp.status_code == 200, resp.text
+    assert works(client, resp.json())
+    assert not works(client, stolen)
+    assert not works(client, mine)
+    old = client.post(f"{API}/auth/login", data={"username": user.email, "password": PASSWORD})
+    assert old.status_code == 401
+    assert works(client, login(client, user.email, NEW_PASSWORD))
+
+
+def test_a_stolen_token_is_not_enough_to_change_the_password(client, make_user):
+    user = make_user()
+    tokens = login(client, user.email)
+    change = {"current_password": "a-wrong-guess", "new_password": NEW_PASSWORD}
+    resp = client.post(f"{API}/auth/password", json=change, headers=bearer(tokens))
+    assert (resp.status_code, resp.json()["detail"]) == (403, "Current password is wrong")
+    assert works(client, tokens)
+
+
+def test_logout_ends_every_session_of_that_user_only(client, make_user):
+    user, other = make_user(), make_user()
+    phone, laptop, theirs = login(client, user.email), login(client, user.email), login(client, other.email)
+    assert client.post(f"{API}/auth/logout", headers=bearer(phone)).status_code == 204
+    assert not works(client, phone)
+    assert not works(client, laptop)
+    assert works(client, theirs)
+    assert works(client, login(client, user.email))
+
+
+def test_a_token_from_before_versions_still_works(client, make_user, monkeypatch):
+    user = make_user()
+    encode = jwt.encode
+    monkeypatch.setattr(jwt, "encode", lambda p, *a, **k: encode({x: p[x] for x in p if x != "ver"}, *a, **k))
+    assert works(client, login(client, user.email))

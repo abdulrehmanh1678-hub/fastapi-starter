@@ -10,7 +10,7 @@ Use it as the starting point for a new backend, or as a reference for how the pi
 
 ## Features
 
-- **Auth:** register, login (OAuth2 password flow), refresh tokens, bcrypt password hashing, short-lived access tokens
+- **Auth:** register, login (OAuth2 password flow), refresh tokens, sign out everywhere, password change, bcrypt hashing, short-lived access tokens
 - **Roles:** `user` and `admin`, enforced with a reusable `require_role(...)` dependency
 - **Tasks resource:** full CRUD with pagination, filtering (status, priority, due date range, text search), sorting and per-user ownership
 - **Admin endpoints:** list, filter and manage users
@@ -71,7 +71,9 @@ All endpoints except health checks live under `/api/v1`. Full schema at `/docs` 
 | POST | `/auth/login` | none | Get an access and refresh token (form: `username`, `password`) |
 | POST | `/auth/refresh` | none | Exchange a refresh token for a new pair |
 | GET | `/auth/me` | user | Current user |
-| PATCH | `/users/me` | user | Update your name or password |
+| POST | `/auth/password` | user | Change your password, sign out everywhere else, get a new pair |
+| POST | `/auth/logout` | user | Sign out on every device |
+| PATCH | `/users/me` | user | Update your name |
 | GET | `/users` | admin | List users, filter by `role` and `is_active` |
 | GET / PATCH | `/users/{id}` | admin | View a user, change role or active status |
 | GET | `/tasks` | user | List your tasks (admins see all) |
@@ -143,6 +145,7 @@ Some design choices worth noting:
 
 - **Ownership returns 404, not 403.** A user asking for someone else's task gets "not found", so IDs can't be probed.
 - **Typed tokens.** Access and refresh tokens carry a `type` claim, so a refresh token can't be used as an access token and vice versa.
+- **Tokens can be called back.** Each user has a `token_version`, and each token carries the one it was issued under. Signing out or changing the password raises it, so stolen tokens stop working at once, not when they expire. It costs no extra query, because the user is loaded for every request anyway. The price is that signing out ends all of a user's sessions, not one.
 - **Constraint naming conventions** keep Alembic migrations portable between SQLite and PostgreSQL.
 - **The app factory** (`create_app`) makes it easy to build isolated app instances in tests.
 

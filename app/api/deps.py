@@ -8,7 +8,7 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.security import decode_token
+from app.core.security import TokenType, decode_token
 from app.db.session import get_db
 from app.models.user import Role, User
 
@@ -23,13 +23,20 @@ _credentials_error = HTTPException(
 )
 
 
-def get_current_user(db: DbSession, token: Annotated[str, Depends(oauth2_scheme)]) -> User:
+def user_for_token(db: Session, token: str, token_type: TokenType) -> User | None:
+    """Whose token this is, or None when it is forged, expired, of the wrong type or signed out."""
     try:
-        payload = decode_token(token, "access")
-        user_id = int(payload["sub"])
+        payload = decode_token(token, token_type)
+        user = db.get(User, int(payload["sub"]))
     except (jwt.InvalidTokenError, ValueError):
-        raise _credentials_error from None
-    user = db.get(User, user_id)
+        return None
+    if user is None or payload.get("ver", 0) != user.token_version:
+        return None
+    return user
+
+
+def get_current_user(db: DbSession, token: Annotated[str, Depends(oauth2_scheme)]) -> User:
+    user = user_for_token(db, token, "access")
     if user is None:
         raise _credentials_error
     if not user.is_active:

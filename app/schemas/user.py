@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, EmailStr, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.models.user import Role
 from app.schemas.common import CleanStr, ORMModel, not_null
@@ -31,8 +31,10 @@ class UserCreate(UserBase):
 
 
 class UserUpdateMe(BaseModel):
+    # Without this, a password sent here would be dropped and answered with 200. It has its own endpoint.
+    model_config = ConfigDict(extra="forbid")
+
     full_name: CleanStr | None = Field(default=None, max_length=200)
-    password: Password | None = None
 
 
 class UserAdminUpdate(BaseModel):

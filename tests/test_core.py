@@ -5,13 +5,16 @@ from pathlib import Path
 
 import pytest
 from alembic import command
+from alembic.autogenerate import compare_metadata
 from alembic.config import Config
+from alembic.runtime.migration import MigrationContext
 from pydantic import ValidationError
 from sqlalchemy import create_engine, inspect, text
 
 from app.core.config import Settings
 from app.core.logging import JsonFormatter, configure_logging
 from app.core.security import hash_password, verify_password
+from app.db.base import Base
 from app.services import users as user_service
 
 
@@ -116,6 +119,9 @@ def test_migrations_upgrade_and_downgrade(tmp_path):
     command.upgrade(cfg, "head")
     engine = create_engine(url)
     assert {"users", "tasks", "alembic_version"} <= set(inspect(engine).get_table_names())
+    # A model changed without a migration works in every other test, and breaks the first real deployment.
+    with engine.connect() as conn:
+        assert compare_metadata(MigrationContext.configure(conn), Base.metadata) == []
     command.downgrade(cfg, "base")
     assert set(inspect(engine).get_table_names()) == {"alembic_version"}
     with engine.begin() as conn:
