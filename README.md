@@ -16,8 +16,8 @@ Use it as the starting point for a new backend, or as a reference for how the pi
 - **Admin endpoints:** list, filter and manage users
 - **Database:** SQLAlchemy 2 typed models, Alembic migrations, SQLite by default and PostgreSQL through one env var
 - **Config:** Pydantic Settings reading from environment variables or `.env`
-- **Observability:** structured logs (key=value in development, JSON in production), request IDs, request timing, liveness and readiness probes
-- **Quality:** 46 tests at 99% coverage, ruff lint and format, GitHub Actions on Python 3.12 and 3.13 against SQLite and PostgreSQL
+- **Observability:** structured logs (key=value in development, JSON in production), request timing, liveness and readiness probes, and a request ID that leads from an error response to its traceback in the log
+- **Quality:** 79 tests at 99% coverage, ruff lint and format, GitHub Actions on Python 3.12 and 3.13 against SQLite and PostgreSQL
 - **Deploy:** multi-stage Dockerfile running as a non-root user, health check, docker-compose with PostgreSQL, migrations applied on start
 
 ## Quick start
@@ -146,6 +146,8 @@ Some design choices worth noting:
 - **Ownership returns 404, not 403.** A user asking for someone else's task gets "not found", so IDs can't be probed.
 - **Typed tokens.** Access and refresh tokens carry a `type` claim, so a refresh token can't be used as an access token and vice versa.
 - **Tokens can be called back.** Each user has a `token_version`, and each token carries the one it was issued under. Signing out or changing the password raises it, so stolen tokens stop working at once, not when they expire. It costs no extra query, because the user is loaded for every request anyway. The price is that signing out ends all of a user's sessions, not one.
+- **Bad input stops at the schemas.** Limits on numbers, text and nulls live in `app/schemas/common.py`, because SQLite and PostgreSQL each fail in their own way on input that they can't hold.
+- **Both databases give the same answers.** Priorities sort by meaning, tasks with no due date come last, and `%` in a search is a percent sign, on SQLite as on PostgreSQL.
 - **Constraint naming conventions** keep Alembic migrations portable between SQLite and PostgreSQL.
 - **The app factory** (`create_app`) makes it easy to build isolated app instances in tests.
 
@@ -174,10 +176,11 @@ TEST_DATABASE_URL=postgresql+psycopg2://app:app@localhost:5432/app_test pytest
 
 ## Deployment notes
 
-- Set a strong `SECRET_KEY` and `ENVIRONMENT=production`.
+- Set your own `SECRET_KEY` and `ENVIRONMENT=production`. The app refuses to start in production with a key from this repository.
 - Set `LOG_JSON=true` so logs can be ingested by your log platform.
 - The container runs `alembic upgrade head` before starting, so migrations apply on every deploy.
 - Put the app behind HTTPS (a reverse proxy or your platform's load balancer).
+- Limit how often one address can try to log in, at the proxy. The app itself doesn't count attempts.
 
 ## License
 
