@@ -11,6 +11,12 @@ def create(client, headers, **overrides):
     return resp.json()
 
 
+def titles(client, headers, **params):
+    resp = client.get(f"{API}/tasks", params=params, headers=headers)
+    assert resp.status_code == 200, resp.text
+    return [task["title"] for task in resp.json()["items"]]
+
+
 def test_crud_lifecycle(client, user_headers):
     task = create(client, user_headers, description="README and API docs", due_date="2027-01-15")
     assert task["status"] == "todo"
@@ -168,6 +174,30 @@ def test_sorting(client, user_headers):
     assert order("-title") == ["C", "B", "A"]
     assert order("-created_at") == ["C", "A", "B"]
     assert client.get(f"{API}/tasks", params={"sort": "owner"}, headers=user_headers).status_code == 422
+
+
+def test_priority_sorts_by_meaning(client, user_headers):
+    for priority in ("medium", "high", "low"):
+        create(client, user_headers, title=priority, priority=priority)
+    assert titles(client, user_headers, sort="priority") == ["low", "medium", "high"]
+    assert titles(client, user_headers, sort="-priority") == ["high", "medium", "low"]
+
+
+def test_tasks_without_a_due_date_come_last(client, user_headers):
+    create(client, user_headers, title="some day")
+    create(client, user_headers, title="late", due_date="2027-03-01")
+    create(client, user_headers, title="early", due_date="2027-01-01")
+    assert titles(client, user_headers, sort="due_date") == ["early", "late", "some day"]
+    assert titles(client, user_headers, sort="-due_date") == ["late", "early", "some day"]
+
+
+def test_search_takes_wildcards_and_accents_as_they_are(client, user_headers):
+    for title in ("100% done", "1000 done", "snake_case", "snakeXcase", "back\\slash", "École du soir"):
+        create(client, user_headers, title=title)
+    assert titles(client, user_headers, q="100%") == ["100% done"]
+    assert titles(client, user_headers, q="e_c") == ["snake_case"]
+    assert titles(client, user_headers, q="k\\s") == ["back\\slash"]
+    assert titles(client, user_headers, q="École") == ["École du soir"]
 
 
 def test_deleting_user_cascades_tasks(client, make_user, db_session):

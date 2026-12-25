@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Any, Literal
 
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import NotFoundError
@@ -13,6 +13,10 @@ from app.services.pagination import paginate
 SortField = Literal[
     "created_at", "-created_at", "due_date", "-due_date", "priority", "-priority", "title", "-title"
 ]
+
+
+# By meaning, not by name: as text, "high" comes before "low" and "medium" after both.
+_PRIORITY_ORDER = case({priority: rank for rank, priority in enumerate(TaskPriority)}, value=Task.priority)
 
 
 def _visible(user: User) -> Select[tuple[Task]]:
@@ -42,9 +46,12 @@ def list_tasks(
     if priority:
         stmt = stmt.where(Task.priority == priority)
     if search:
-        pattern = f"%{search.lower()}%"
+        # % and _ are wildcards to LIKE, and plain characters to whoever is searching.
+        text = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        # Both sides are lowered by the database: SQLite only knows how to for A to Z.
+        pattern = func.lower(f"%{text}%")
         stmt = stmt.where(
-            or_(func.lower(Task.title).like(pattern), func.lower(Task.description).like(pattern))
+            or_(func.lower(column).like(pattern, escape="\\") for column in (Task.title, Task.description))
         )
     if due_before:
         stmt = stmt.where(Task.due_date <= due_before)
@@ -53,8 +60,11 @@ def list_tasks(
     if owner_id is not None and user.is_admin:
         stmt = stmt.where(Task.owner_id == owner_id)
 
-    column = getattr(Task, sort.lstrip("-"))
-    stmt = stmt.order_by(column.desc() if sort.startswith("-") else column.asc(), Task.id.asc())
+    field = sort.lstrip("-")
+    column = _PRIORITY_ORDER if field == "priority" else getattr(Task, field)
+    # Without nulls_last, tasks with no due date come first on SQLite and last on PostgreSQL.
+    order = column.desc() if sort.startswith("-") else column.asc()
+    stmt = stmt.order_by(order.nulls_last(), Task.id.asc())
     return paginate(db, stmt, page, size)
 
 
